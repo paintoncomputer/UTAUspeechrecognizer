@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	  <OutputType>WinExe</OutputType>
+	  <TargetFramework>net10.0-windows</TargetFramework>
+	  <Nullable>enable</Nullable>
+	  <UseWindowsForms>true</UseWindowsForms>
+	  <ImplicitUsings>enable</ImplicitUsings>
+	  <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="3.4.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
+    <PackageReference Include="NAudio.WinForms" Version="3.4.0" />
+    <PackageReference Include="Rug.Osc" Version="1.2.5" />
+    <PackageReference Include="VoiceToText.Audio.NAudio" Version="0.2.0" />
+    <PackageReference Include="Vosk" Version="0.3.38" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="OpenUtau.Core">
+      <HintPath>..\..\..\..\Downloads\OpenUtau-0.1.576\OpenUtau-0.1.576\OpenUtau\bin\Debug\net10.0-windows\OpenUtau.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="OpenUtau.Plugin.Builtin">
+      <HintPath>..\..\..\..\Downloads\OpenUtau-0.1.576\OpenUtau-0.1.576\OpenUtau\bin\Debug\net10.0-windows\OpenUtau.Plugin.Builtin.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>
