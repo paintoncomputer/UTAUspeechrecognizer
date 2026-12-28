@@ -36,7 +36,8 @@ namespace UTAUspeechrecognizer
         }
         private async void ListenForFile(object sender, FileSystemEventArgs e)
         {
-            Thread.Sleep(50);
+            Thread.Sleep(25);
+            if (!File.Exists(e.FullPath)) return;
                 var reader = new AudioFileReader(e.FullPath);
                 var selfreader = new AudioFileReader(e.FullPath);
                 var outputDevice = new WaveOut() { DeviceNumber = FindAudioCable() };
@@ -50,7 +51,7 @@ namespace UTAUspeechrecognizer
             {
                 foreach (FileInfo file in dir.EnumerateFiles())
                 {
-                    if (file.Name == e.Name) continue;
+                    if (file.Name == e.Name & File.Exists(file.FullName)) continue;
                     try
                     {
                         file.Delete();
