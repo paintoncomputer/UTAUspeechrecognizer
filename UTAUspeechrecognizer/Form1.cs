@@ -1,3 +1,4 @@
+using Microsoft.VisualBasic.Devices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using OpenUtau.Core;
@@ -18,7 +19,7 @@ namespace UTAUspeechrecognizer
 {
     public partial class Form1 : Form
     {
-        private IPAddress remoteAddress = IPAddress.Parse("127.0.0.1");
+        private IPAddress remoteAddress = IPAddress.Parse("127.0.0.1"); // your computer has an ip for local servers, this is the same for every computer. this is for vrchat osc
         private int remotePort = 9000;
         private int localPort = 0;
         private string result = "";
@@ -29,13 +30,12 @@ namespace UTAUspeechrecognizer
         private WasapiRecorder recorder;
         private FileSystemWatcher watcher;
         private List<LyricChunkInfo> LyricChunk = new List<LyricChunkInfo>();
-        private List<LyricChunkInfo> LastChunk = new List<LyricChunkInfo>();
         private int CurrentAudioChunk = 0;
         private int CurrentLyricChunk = 0;
         private string SavedLyrics = string.Empty;
         private Stopwatch Runtime = Stopwatch.StartNew();
         private bool CanQueue = true;
-        private bool Cleared = false;
+        private bool IsPartial = true;
 
         public Form1()
         {
@@ -49,29 +49,13 @@ namespace UTAUspeechrecognizer
             };
             watcher.Created += ListenForFile;
         }
-        private void DisposeFile(object sender, StoppedEventArgs e, string f, WaveOut self, AudioFileReader audio,WaveOut other, AudioFileReader otheraudio)
-        {
-            audio.Dispose();
-            audio = null;
-            self.Dispose();
-            self = null;
-            otheraudio.Dispose();
-            otheraudio = null;
-            other.Dispose();
-            other = null;
-            CanQueue = true;
-            if (File.Exists(f))
-            {
-                File.Delete(f);
-                Thread.Sleep(25);
-            }
-        }
         private void PlayFile(string f)
         {
-                if (!File.Exists(f)) return;
-                CurrentAudioChunk += 1;
+            if (!File.Exists(f)) return;
             Thread.Sleep(25);
-                var reader = new AudioFileReader(f);
+            if (!File.Exists(f)) return;
+            CurrentAudioChunk += 1;
+            var reader = new AudioFileReader(f);
                 var selfreader = new AudioFileReader(f);
             reader.Position = 0;
             selfreader.Position = 0;
@@ -80,14 +64,31 @@ namespace UTAUspeechrecognizer
                 outputDevice.Play();
                 var selfDevice = new WaveOut();
                 selfDevice.Init(selfreader);
-                selfDevice.PlaybackStopped += (sender, ev) => DisposeFile(sender, ev, f, selfDevice, selfreader, outputDevice, reader);
                 selfDevice.Play();
-                return;
+            outputDevice.PlaybackStopped += (sender, ev) =>
+            {
+                selfreader.Dispose();
+                selfreader = null;
+                selfDevice.Dispose();
+                selfDevice = null;
+                reader.Dispose();
+                reader = null;
+                outputDevice.Dispose();
+                outputDevice = null;
+                CanQueue = true;
+                if (File.Exists(f))
+                {
+                    Thread.Sleep(25);
+                    File.Delete(f);
+                }
+            };
+            return;
         }
         private void ListenForFile(object sender, FileSystemEventArgs e)
         {
             if (!File.Exists(@e.FullPath)) return;
-            var Chunk = LyricChunk.Find(chunk => chunk.File == string.Empty);
+            //var Chunk = LyricChunk.Find(chunk => chunk.File == string.Empty);
+            var Chunk = LyricChunk.Last();
             if (Chunk != null)
             {
                 Chunk.File = @e.FullPath;
@@ -129,9 +130,6 @@ namespace UTAUspeechrecognizer
             [JsonPropertyName("start")]
             public float start { get; set; }
         }
-        private bool IsPartial = true;
-        private bool WasEmpty = false;
-        private string LastLyrics = string.Empty;
         public async void RunStuff()
         {
             OscSender sender = new OscSender(remoteAddress, localPort, remotePort);
@@ -169,7 +167,6 @@ namespace UTAUspeechrecognizer
                 }
                 var results = JsonSerializer.Deserialize<JsonInfo>(result);
                 if (results.partial != null & results.partial != string.Empty) {SavedLyrics = results.partial; IsPartial = true; }
-                else WasEmpty = true;
                 if (results.text != null & results.text != string.Empty) {SavedLyrics = results.text; IsPartial = false; }
                 if (SavedLyrics != string.Empty)
                 {
@@ -179,8 +176,11 @@ namespace UTAUspeechrecognizer
                         CurrentAudioChunk = 0;
                         CurrentLyricChunk = 0;
                         LyricChunk.Clear();
+                        foreach (FileInfo file in new DirectoryInfo(Path.Combine(Docs, "Cache")).EnumerateFiles())
+                        {
+                            file.Delete();
+                        }
                     }
-                    //if (WasEmpty & LastLyric != string.Empty & CurrentLyricChunk == 0) SavedLyrics = LastLyric + " " + SavedLyrics;
                     for (int i = 0; i < LyricChunks.Length; i++)
                     {
                         if (LyricChunk.Count <= i)
@@ -191,22 +191,12 @@ namespace UTAUspeechrecognizer
                             ChunkVar.File = string.Empty;
                             LyricChunk.Add(ChunkVar);
                         }
-                        /*else if (LyricChunk.Count > i && LyricChunk.Count < i+1)
-                        {
-                            LyricChunkInfo ChunkVar = new LyricChunkInfo();
-                            ChunkVar.Lyric = string.Empty;
-                            ChunkVar.Time = Runtime.Elapsed;
-                            ChunkVar.File = string.Empty;
-                            ChunkVar.Queued = false;
-                            LyricChunk.Add(ChunkVar);
-                        }*/
                         if (CurrentLyricChunk != i) continue;
-                        //else LyricChunk[i].Time = Runtime.Elapsed;
                         if (LyricChunk[i].Lyric == LyricChunks[i])
                         {
-                            if ((IsPartial && LyricChunk.Count > i+1) || !IsPartial)
+                            if ((IsPartial & LyricChunk.Count > i+1 & LyricChunks[i].Split(" ").Length >= 3) || !IsPartial)
                             {
-                                if (CurrentAudioChunk >= CurrentLyricChunk)
+                                //if (CurrentAudioChunk >= CurrentLyricChunk)
                                 {
                                     CurrentLyricChunk += 1;
                                     File.WriteAllText(Path.Combine(Path.Combine(Docs, "Plugins"), "Lyrics.txt"), LyricChunks[i]);
@@ -223,7 +213,7 @@ namespace UTAUspeechrecognizer
                 }
                 Box.Invoke(new Action(() =>
                 {
-                    Box.Text = SavedLyrics.ToString() + " " + LyricChunk.Count + " " + IsPartial + " A:" + CurrentAudioChunk + " L:" + CurrentLyricChunk + " " + CanQueue;
+                    Box.Text = SavedLyrics.ToString();
                 }));
             };
             recorder.StartRecording();
