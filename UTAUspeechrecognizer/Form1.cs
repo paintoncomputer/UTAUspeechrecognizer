@@ -3,12 +3,15 @@ using NAudio.Wave;
 using OpenUtau.Core;
 using OpenUtau.Core.Format;
 using Rug.Osc;
+using System.Collections;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Timers;
 using Vosk;
+using static OpenUtau.Api.Phonemizer;
 using static System.Net.Mime.MediaTypeNames;
 
 namespace UTAUspeechrecognizer
@@ -25,15 +28,14 @@ namespace UTAUspeechrecognizer
         private VoskRecognizer recognizer;
         private WasapiRecorder recorder;
         private FileSystemWatcher watcher;
-        private List<KeyValuePair<string,string>> WordFile = new List<KeyValuePair<string, string>>();
+        private List<LyricChunkInfo> LyricChunk = new List<LyricChunkInfo>();
+        private List<LyricChunkInfo> LastChunk = new List<LyricChunkInfo>();
         private int CurrentAudioChunk = 0;
-        private List<KeyValuePair<string, TimeSpan>> LyricTime = new List<KeyValuePair<string, TimeSpan>>();
         private int CurrentLyricChunk = 0;
         private string SavedLyrics = string.Empty;
         private Stopwatch Runtime = Stopwatch.StartNew();
-        private List<KeyValuePair<string, string>> DupeFile = new List<KeyValuePair<string, string>>();
-
-        public List<string> FinalChunk = new List<string>();
+        private bool CanQueue = true;
+        private bool Cleared = false;
 
         public Form1()
         {
@@ -47,10 +49,8 @@ namespace UTAUspeechrecognizer
             };
             watcher.Created += ListenForFile;
         }
-        private async void DisposeFile(object sender, StoppedEventArgs e, string f, WaveOut self, AudioFileReader audio,WaveOut other, AudioFileReader otheraudio)
+        private void DisposeFile(object sender, StoppedEventArgs e, string f, WaveOut self, AudioFileReader audio,WaveOut other, AudioFileReader otheraudio)
         {
-            await Task.Delay(25);
-            self.PlaybackStopped -= (sender, ev) => DisposeFile(sender, ev, f, self, audio, other, otheraudio);
             audio.Dispose();
             audio = null;
             self.Dispose();
@@ -59,44 +59,58 @@ namespace UTAUspeechrecognizer
             otheraudio = null;
             other.Dispose();
             other = null;
-            int DupeCount = 0;
-            DupeCount = WordFile.FindAll(kvp => kvp.Value == f).Count;
-            if (WordFile.Count-1 >= CurrentAudioChunk)
+            CanQueue = true;
+            if (File.Exists(f))
             {
-                if ((DupeCount == CurrentAudioChunk) && WordFile[CurrentAudioChunk].Value == f)
-                {
-                    await Task.Run(() =>
-                    {
-                        Task.Delay(150);
-                        if (File.Exists(f)) File.Delete(f);
-                    });
-                }
-                await Task.Delay(25);
-                if (WordFile.Count-1 >= CurrentAudioChunk + 1) PlayNextFile(WordFile[CurrentAudioChunk+1].Value);
-                else { CurrentAudioChunk = 0; CurrentLyricChunk = 0; LyricTime.Clear(); }
+                File.Delete(f);
+                Thread.Sleep(25);
             }
-            else { CurrentAudioChunk = 0; CurrentLyricChunk = 0; LyricTime.Clear(); }
         }
-        private void PlayNextFile(string f)
+        private void PlayFile(string f)
         {
-            CurrentAudioChunk += 1;
-            if (!File.Exists(f)) return;
-            var reader = new AudioFileReader(f);
-            var selfreader = new AudioFileReader(f);
-            var outputDevice = new WaveOut() { DeviceNumber = FindAudioCable() };
-            outputDevice.Init(reader);
-            outputDevice.Play();
-            var selfDevice = new WaveOut();
-            selfDevice.Init(selfreader);
-            selfDevice.Play();
-            selfDevice.PlaybackStopped += (sender, ev) => DisposeFile(sender, ev, f, selfDevice, selfreader,outputDevice,reader);
+                if (!File.Exists(f)) return;
+                CurrentAudioChunk += 1;
+            Thread.Sleep(25);
+                var reader = new AudioFileReader(f);
+                var selfreader = new AudioFileReader(f);
+            reader.Position = 0;
+            selfreader.Position = 0;
+                var outputDevice = new WaveOut() { DeviceNumber = FindAudioCable() };
+                outputDevice.Init(reader);
+                outputDevice.Play();
+                var selfDevice = new WaveOut();
+                selfDevice.Init(selfreader);
+                selfDevice.PlaybackStopped += (sender, ev) => DisposeFile(sender, ev, f, selfDevice, selfreader, outputDevice, reader);
+                selfDevice.Play();
+                return;
         }
-        private async void ListenForFile(object sender, FileSystemEventArgs e)
+        private void ListenForFile(object sender, FileSystemEventArgs e)
         {
-            await Task.Delay(25);
-            if (!File.Exists(e.FullPath)) return;
-            WordFile.Add(new KeyValuePair<string, string>(File.ReadAllText(Path.Combine(Path.Combine(Docs, "Plugins"), "Lyrics.txt")), e.FullPath));
-            if (CurrentAudioChunk <= 0) PlayNextFile(e.FullPath);
+            if (!File.Exists(@e.FullPath)) return;
+            var Chunk = LyricChunk.Find(chunk => chunk.File == string.Empty);
+            if (Chunk != null)
+            {
+                Chunk.File = @e.FullPath;
+                Chunk.Queued = true;
+            }
+        }
+        private void QueueLoop()
+        {
+            if (!CanQueue) return;
+            List<LyricChunkInfo> Queuee = LyricChunk.FindAll(chunk => chunk.Queued == true).ToList();
+            if (Queuee.Count > 0 && Queuee.First().File != string.Empty)
+            {
+                CanQueue = false;
+                Queuee.First().Queued = false;
+                PlayFile(Queuee.First().File);
+            }
+        }
+        public class LyricChunkInfo
+        {
+            public string Lyric { get; set; }
+            public TimeSpan Time { get; set; }
+            public string File { get; set; }
+            public bool Queued { get; set; }
         }
 
         public class JsonInfo
@@ -115,6 +129,9 @@ namespace UTAUspeechrecognizer
             [JsonPropertyName("start")]
             public float start { get; set; }
         }
+        private bool IsPartial = true;
+        private bool WasEmpty = false;
+        private string LastLyrics = string.Empty;
         public async void RunStuff()
         {
             OscSender sender = new OscSender(remoteAddress, localPort, remotePort);
@@ -132,6 +149,7 @@ namespace UTAUspeechrecognizer
             .BuildAsync();
             recorder.DataAvailable += (buffer, flags, devicePosition, qpcPosition) =>
             {
+                QueueLoop();
                 byte[] data = buffer.ToArray();
                 float[] floatSamples = new float[buffer.Length / 2];
                 for (int index = 0; index < data.Length; index += 2)
@@ -150,50 +168,63 @@ namespace UTAUspeechrecognizer
                     result = recognizer.PartialResult();
                 }
                 var results = JsonSerializer.Deserialize<JsonInfo>(result);
-                if (results.partial != null) SavedLyrics = results.partial;
-                else { SavedLyrics = string.Empty; }
-                if (results.text != null) SavedLyrics = results.text;
+                if (results.partial != null & results.partial != string.Empty) {SavedLyrics = results.partial; IsPartial = true; }
+                else WasEmpty = true;
+                if (results.text != null & results.text != string.Empty) {SavedLyrics = results.text; IsPartial = false; }
                 if (SavedLyrics != string.Empty)
                 {
                     string[] LyricChunks = ChunkUp(SavedLyrics);
+                    if (CurrentLyricChunk > LyricChunks.Length)
+                    {
+                        CurrentAudioChunk = 0;
+                        CurrentLyricChunk = 0;
+                        LyricChunk.Clear();
+                    }
+                    //if (WasEmpty & LastLyric != string.Empty & CurrentLyricChunk == 0) SavedLyrics = LastLyric + " " + SavedLyrics;
                     for (int i = 0; i < LyricChunks.Length; i++)
                     {
-                        if (LyricTime.Count - 1 < i) LyricTime.Add(new KeyValuePair<string, TimeSpan>(LyricChunks[i], Runtime.Elapsed));
-                        if (CurrentLyricChunk != i) continue;
-                        DupeFile.Clear();
-                        int index = Math.Max(0,SavedLyrics.IndexOf(LyricChunks[i])-1);
-                        DupeFile = WordFile.FindAll(kvp => kvp.Key.Take(index) == LyricChunks[i]);
-                        if (DupeFile == null) break;
-                        if (DupeFile.Count <= 0)
+                        if (LyricChunk.Count <= i)
                         {
-                            if (LyricTime[i].Key == LyricChunks[i])
+                            LyricChunkInfo ChunkVar = new LyricChunkInfo();
+                            ChunkVar.Lyric = LyricChunks[i];
+                            ChunkVar.Time = Runtime.Elapsed;
+                            ChunkVar.File = string.Empty;
+                            LyricChunk.Add(ChunkVar);
+                        }
+                        /*else if (LyricChunk.Count > i && LyricChunk.Count < i+1)
+                        {
+                            LyricChunkInfo ChunkVar = new LyricChunkInfo();
+                            ChunkVar.Lyric = string.Empty;
+                            ChunkVar.Time = Runtime.Elapsed;
+                            ChunkVar.File = string.Empty;
+                            ChunkVar.Queued = false;
+                            LyricChunk.Add(ChunkVar);
+                        }*/
+                        if (CurrentLyricChunk != i) continue;
+                        //else LyricChunk[i].Time = Runtime.Elapsed;
+                        if (LyricChunk[i].Lyric == LyricChunks[i])
+                        {
+                            if ((IsPartial && LyricChunk.Count > i+1) || !IsPartial)
                             {
-                                if ((Runtime.Elapsed - LyricTime[i].Value) >= TimeSpan.FromMilliseconds(250))
+                                if (CurrentAudioChunk >= CurrentLyricChunk)
                                 {
-                                    if (CurrentAudioChunk >= CurrentLyricChunk)
-                                    {
-                                        CurrentLyricChunk += 1;
-                                        File.WriteAllText(Path.Combine(Path.Combine(Docs, "Plugins"), "Lyrics.txt"), LyricChunks[i]);
-                                    }
+                                    CurrentLyricChunk += 1;
+                                    File.WriteAllText(Path.Combine(Path.Combine(Docs, "Plugins"), "Lyrics.txt"), LyricChunks[i]);
                                 }
-                            }
-                            else
-                            {
-                                LyricTime[i] = new KeyValuePair<string, TimeSpan>(LyricChunks[i], Runtime.Elapsed);
                             }
                         }
                         else
                         {
-                            if (WordFile.Count > i)
-                            WordFile[i] = new KeyValuePair<string, string>(SavedLyrics, DupeFile.First().Value);
+                            LyricChunk[i].Lyric = LyricChunks[i];
+                            LyricChunk[i].Time = Runtime.Elapsed;
                         }
                     }
-                    Box.Invoke(new Action(() =>
-                    {
-                        Box.Text = SavedLyrics;
-                    }));
                     sender.Send(new OscMessage("/chatbox/input", SavedLyrics, true, false));
                 }
+                Box.Invoke(new Action(() =>
+                {
+                    Box.Text = SavedLyrics.ToString() + " " + LyricChunk.Count + " " + IsPartial + " A:" + CurrentAudioChunk + " L:" + CurrentLyricChunk + " " + CanQueue;
+                }));
             };
             recorder.StartRecording();
             recorder.RecordingStopped += (s, e) =>
