@@ -1,7 +1,7 @@
 # UTAUspeechrecognizer
 Auto text to speech using OpenUtauPiano
 
-#Requirements
+# Requirements
 Vosk Model Recommended: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 VB Audio Cable: https://vb-audio.com/Cable/
 OpenUtauPiano: https://github.com/paintoncomputer/OpenUTAUPiano/releases/tag/RELEASE
