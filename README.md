@@ -1,12 +1,12 @@
 # UTAUspeechrecognizer
-Auto text to speech using OpenUtauPiano
+Auto text to speech using OpenUtauPiano. Inputs from Default Device, device can be changed in windows control panel. Outputs to VB Audio Cable Input => VB Audio Cable Output
 
 # Requirements
-Vosk Model Recommended: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-VB Audio Cable: https://vb-audio.com/Cable/
-OpenUtauPiano: https://github.com/paintoncomputer/OpenUTAUPiano/releases/tag/RELEASE
-OpenUtau: https://github.com/openutau/OpenUtau
-OpenUtau singer track file: .ustx
+-Vosk Model Recommended: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+-VB Audio Cable: https://vb-audio.com/Cable/
+-OpenUtauPiano: https://github.com/paintoncomputer/OpenUTAUPiano/releases/tag/RELEASE
+-OpenUtau: https://github.com/openutau/OpenUtau
+-OpenUtau singer track file: .ustx
 
 # Optional
 Nvidia noise suppression: https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-app/
